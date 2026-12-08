@@ -1,0 +1,45 @@
+# Maintainer: HeroineOS <https://github.com/HeroineOS>
+#
+# Arch Linux package of herowallpaper, built from this checkout:
+#   cd packaging/arch && makepkg -si
+# CI builds it for x86_64 and attaches it to the releases (see
+# .github/workflows/build.yml).
+pkgname=herowallpaper
+pkgver=0.1.7
+pkgrel=1
+pkgdesc="A lightweight wallpaper for Wayland: images and animated images, scaled and crossfaded by the compositor"
+arch=('x86_64' 'aarch64')
+url="https://github.com/HeroineOS/HeroWallpaper"
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'dav1d')
+makedepends=('cargo')
+optdepends=('ffmpeg: video wallpapers'
+            'mesa: GPU buffers for video wallpapers (libgbm)')
+# Cargo.toml sets the release profile (LTO included); FLTK is built by
+# Cargo.toml sets the release profile (LTO included).
+options=('!lto' '!debug')
+
+# The checkout this PKGBUILD is in.
+_repo="$(cd "${startdir:-$PWD}/../.." && pwd)"
+
+# The version is Cargo.toml's.
+pkgver() {
+  sed -n 's/^version = "\(.*\)"$/\1/p' "$_repo/Cargo.toml" | head -n 1
+}
+
+build() {
+  cd "$_repo"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$_repo"
+  cargo test --release --locked
+}
+
+package() {
+  cd "$_repo"
+  install -Dm755 target/release/herowallpaper "$pkgdir/usr/bin/herowallpaper"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/herowallpaper/README.md"
+  install -Dm644 res/wallpaper.toml "$pkgdir/usr/share/doc/herowallpaper/examples/wallpaper.toml"
+}

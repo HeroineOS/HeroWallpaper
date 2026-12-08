@@ -2,7 +2,9 @@ name: build
 
 # Builds and tests herowallpaper on x86_64 and arm64 in a Debian stable container
 # (packages built on stable also install on testing), and packages a .deb.
-# Pushing a tag v* creates a draft release with the .debs.
+# Pushing a tag v* creates a draft release with the .debs and the
+# Arch Linux package (x86_64), which the arch job builds from
+# packaging/arch/PKGBUILD in an Arch container.
 #
 # The code also targets i686 and armv7; those aren't built here yet.
 on:
@@ -42,9 +44,37 @@ jobs:
           name: herowallpaper-${{ matrix.arch }}
           path: out/*.deb
 
+  # The Arch Linux package (packaging/arch/PKGBUILD), built, installed and
+  # checked in an Arch container.
+  arch:
+    name: arch-x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test and package
+        run: |
+          docker run --rm -v "$PWD":/src -w /src archlinux:latest sh -euc '
+            pacman -Syu --noconfirm --needed base-devel cargo dav1d >/dev/null
+            # makepkg refuses to run as root.
+            useradd -m builder
+            chown -R builder /src
+            su builder -c "cd packaging/arch && makepkg -f"
+            mkdir -p out && cp packaging/arch/*.pkg.tar.zst out/
+            pacman -U --noconfirm out/*.pkg.tar.zst
+            pacman -Qi herowallpaper | sed -n "/^Name/,/^Depends On/p"
+            pacman -Qlq herowallpaper | grep "^/usr/bin/." | while read -r f; do
+              if ldd "$f" | grep "not found"; then exit 1; fi
+            done
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: herowallpaper-arch-x86_64
+          path: out/*.pkg.tar.zst
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -58,5 +88,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
-          gh release create "$GITHUB_REF_NAME" dist/*.deb --repo "$GITHUB_REPOSITORY" --draft \
-            --title "HeroWallpaper $GITHUB_REF_NAME" --notes "Test build. Install with: sudo apt install ./herowallpaper_*_<arch>.deb"
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.pkg.tar.zst --repo "$GITHUB_REPOSITORY" --draft \
+            --title "HeroWallpaper $GITHUB_REF_NAME" --notes "Test build. Install with: sudo apt install ./herowallpaper_*_<arch>.deb (Debian), or sudo pacman -U ./herowallpaper-*-x86_64.pkg.tar.zst (Arch)"
